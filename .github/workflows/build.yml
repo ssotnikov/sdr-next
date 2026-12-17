@@ -1,0 +1,33 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025-vs2026, ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test offline SDR features
+        shell: bash
+        run: |
+          shopt -s failglob
+          node --test tests/*.cjs
+      - run: python tests/test_dependency_acquisition.py
+      - run: python tests/test_endurance_review.py
+      - name: Replay WPR triggers without elevation
+        if: runner.os == 'Windows'
+        run: ./tests/test-wpr-watch.ps1
+      - run: cmake -S . -B build/core -DSDR_BUILD_GUI=OFF -DSDR_ENABLE_SOAPY=OFF -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/core --config Release --parallel 2
+      - run: ctest --test-dir build/core -C Release --output-on-failure
+  desktop-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t sdr-qt -f ci/Dockerfile.qt .
+      - run: docker run --rm --network none --cap-drop=DAC_OVERRIDE --cap-drop=DAC_READ_SEARCH -v "$PWD:/src:ro" sdr-qt sh ci/test-desktop-linux.sh /tmp/sdr-ci-build

@@ -1,0 +1,36 @@
+# Preserve the SONAMEs imported by the Ubuntu 22.04 Qt build across target distributions.
+set(runtime_dir "/usr/lib/@CMAKE_LIBRARY_ARCHITECTURE@")
+set(destination "${CMAKE_INSTALL_PREFIX}/lib")
+set(license_dir "${CMAKE_INSTALL_PREFIX}/licenses/linux-portable-runtime")
+set(inventory "soname\tubuntu_package\tversion\tupstream_sha256\tinstalled_sha256\n")
+
+function(sdr_install_runtime soname package set_origin)
+  set(source "${runtime_dir}/${soname}")
+  if(NOT EXISTS "${source}")
+    message(FATAL_ERROR "Missing ${soname}; install ${package} on the Ubuntu 22.04 packaging host")
+  endif()
+  execute_process(
+    COMMAND "@SDR_DPKG_QUERY@" -W [=[-f=${Version}]=] "${package}"
+    OUTPUT_VARIABLE version COMMAND_ERROR_IS_FATAL ANY)
+  file(REAL_PATH "${source}" real_source)
+  file(SHA256 "${real_source}" upstream_sha)
+  file(INSTALL "${real_source}" DESTINATION "${destination}" TYPE FILE RENAME "${soname}")
+  set(installed "$ENV{DESTDIR}${destination}/${soname}")
+  if(set_origin)
+    execute_process(COMMAND "@SDR_PATCHELF@" --set-rpath "$ORIGIN" "${installed}"
+      COMMAND_ERROR_IS_FATAL ANY)
+  endif()
+  file(SHA256 "${installed}" installed_sha)
+  string(APPEND inventory "${soname}\t${package}\t${version}\t${upstream_sha}\t${installed_sha}\n")
+  set(inventory "${inventory}" PARENT_SCOPE)
+endfunction()
+
+sdr_install_runtime(libicudata.so.70 libicu70 FALSE)
+sdr_install_runtime(libicui18n.so.70 libicu70 TRUE)
+sdr_install_runtime(libicuuc.so.70 libicu70 TRUE)
+sdr_install_runtime(libjpeg.so.8 libjpeg-turbo8 FALSE)
+foreach(package IN ITEMS libicu70 libjpeg-turbo8)
+  file(REAL_PATH "/usr/share/doc/${package}/copyright" copyright)
+  file(INSTALL "${copyright}" DESTINATION "${license_dir}" TYPE FILE RENAME "${package}.txt")
+endforeach()
+file(WRITE "$ENV{DESTDIR}${license_dir}/inventory.tsv" "${inventory}")
